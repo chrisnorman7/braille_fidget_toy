@@ -20,6 +20,9 @@ class BrailleFidgetToy:
     sections: int = 28
     """The number of sections this toy has."""
 
+    section_distance: float = 0.5
+    """How much space to leave between each section."""
+
     dot_radius: float = 1.5
     """The radius of each dot."""
 
@@ -30,7 +33,7 @@ class BrailleFidgetToy:
     """The amount of distance between each dot."""
 
     section_padding: float = 0.5
-    """How much to pad each section."""
+    """How much to pad the thickness of each section."""
 
     @property
     def face_length(self) -> float:
@@ -41,6 +44,26 @@ class BrailleFidgetToy:
     def section_thickness(self) -> float:
         """The thickness of each section."""
         return self.section_padding * 2 + self.dot_radius * 2
+
+    @property
+    def join_part_thickness(self) -> float:
+        """How wide to make the void and shaft in the section joins."""
+        return self.section_thickness / 3
+
+    @property
+    def void_radius(self) -> float:
+        """The radius of the void in the section joins."""
+        return self.face_length / 4
+
+    @property
+    def shaft_radius(self) -> float:
+        """The radius of the shaft that leads to the void in the section joins."""
+        return self.void_radius / 2
+
+    @property
+    def join_padding(self) -> float:
+        """The difference between the male and female parts of the join."""
+        return 0.2
 
     def get_octagon(self) -> cq.Workplane:
         """Return a single octagon.
@@ -75,7 +98,7 @@ class BrailleFidgetToy:
             return workplane.sphere(self.dot_radius)
         raise RuntimeError(f"Invalid dot type: {self.dot_type}.")
 
-    def get_braille(self, cell: BrailleCell) -> cq.Workplane | None:
+    def get_braille_dots(self, cell: BrailleCell) -> cq.Workplane | None:
         """Return a half braille cell, with dots extruded according to `dots`."""
         dot = self.get_braille_dot()
         parts: list[cq.Workplane] = []
@@ -93,6 +116,35 @@ class BrailleFidgetToy:
             compound = cq.Compound.makeCompound(shapes)
             workplane = cq.Workplane("XY", obj=compound)
             return workplane
+
+    def get_join(self, type: Literal["male", "female"]) -> cq.Workplane:
+        """Return the join between two sections.
+
+        If `type` is "male", then  all radii will have `join_padding` subtracted from them, and .
+        """
+        shaft_length: float
+        shaft_radius: float
+        offset: float
+        void_radius: float
+        void_thickness: float
+        if type == "female":
+            shaft_length = self.join_part_thickness * 2
+            shaft_radius = self.shaft_radius
+            offset = self.join_part_thickness
+            void_radius = self.void_radius
+            void_thickness = self.join_part_thickness
+        elif type == "male":
+            shaft_length = self.section_distance + self.join_part_thickness * 2
+            shaft_radius = self.shaft_radius - self.join_padding
+            offset = self.join_part_thickness - self.join_padding
+            void_radius = self.void_radius - self.join_padding
+            void_thickness = self.join_part_thickness - self.join_padding
+        return (
+            cq.Workplane("XZ")
+            .cylinder(shaft_length, shaft_radius, centered=(True, True, False))
+            .workplane(offset=offset)
+            .cylinder(void_thickness, void_radius, centered=(True, True, False))
+        )
 
     def get_section(self) -> cq.Workplane:
         """Return an entire section with dots."""
@@ -114,7 +166,7 @@ class BrailleFidgetToy:
         for i in range(len(cells)):
             cell = cells[i]
             rotate_y = i * 45
-            dots = self.get_braille(cell=cell)
+            dots = self.get_braille_dots(cell=cell)
             if dots is not None:
                 dots = dots.translate((0, 0, self.face_length)).rotate(
                     (0, 0, 0), (0, 1, 0), rotate_y
@@ -125,10 +177,11 @@ class BrailleFidgetToy:
 
 if __name__ == "__main__":
     toy = BrailleFidgetToy()
-    model = toy.get_section()
-    assert model is not None
+    print(f"Part thickness: {toy.join_part_thickness}")
+    print(f"Void radius: {toy.void_radius}")
+    model = toy.get_join("female")
     shape = cast(cq.Shape, model.val())
     box = shape.BoundingBox()
-    print(f"X: {box.xmin} -> {box.xmax}")
-    print(f"Y: {box.ymin} -> {box.ymax}")
-    print(f"Z: {box.zmin} -> {box.zmax}")
+    print(f"{box.xmin} -> {box.xmax}")
+    print(f"{box.ymin} -> {box.ymax}")
+    print(f"{box.zmin} -> {box.zmax}")
